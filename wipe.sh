@@ -44,8 +44,11 @@ print("控えのファイルを空にした:", db.execute("pragma wal_checkpoint
 w = '/app/backend/data/webui.db-wal'
 print("webui.db-wal の大きさ:", os.path.getsize(w) if os.path.exists(w) else "無い", "バイト")
 for t in ["chat", "chat_message", "file", "knowledge", "note", "memory"]:
-    try: print(f"残り: {t} {db.execute(f'select count(*) from \"{t}\"').fetchone()[0]} 件")
-    except Exception: pass
+    try:
+        n = db.execute('select count(*) from "%s"' % t).fetchone()[0]
+        print("残り:", t, n, "件")
+    except Exception:
+        pass
 EOF
 
 echo "--- 消したあと"
