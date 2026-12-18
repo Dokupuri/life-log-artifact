@@ -28,12 +28,25 @@ for t in targets:
         print(f"消した: {t} {n} 件")
 db.commit()
 db.execute("vacuum")   # 消した行がファイルの中に残らないよう詰め直す
+db.execute("pragma wal_checkpoint(TRUNCATE)")   # 控えのファイル（webui.db-wal）を書き戻して空にする
 db.close()
 print("データベースを詰め直した")
 EOF
 
 docker exec "$C" sh -c "rm -rf $D/uploads/* $D/vector_db/* $D/webui.db.bak; echo 添付ファイル・検索用のデータ・複製を消した"
 docker restart "$C" >/dev/null && echo "Open WebUI を再起動した（1〜2分で開けるようになる）"
+
+sleep 20
+docker exec -i "$C" python3 - <<'EOF'
+import sqlite3, os
+db = sqlite3.connect('/app/backend/data/webui.db')
+print("控えのファイルを空にした:", db.execute("pragma wal_checkpoint(TRUNCATE)").fetchone())
+w = '/app/backend/data/webui.db-wal'
+print("webui.db-wal の大きさ:", os.path.getsize(w) if os.path.exists(w) else "無い", "バイト")
+for t in ["chat", "chat_message", "file", "knowledge", "note", "memory"]:
+    try: print(f"残り: {t} {db.execute(f'select count(*) from \"{t}\"').fetchone()[0]} 件")
+    except Exception: pass
+EOF
 
 echo "--- 消したあと"
 docker exec "$C" sh -c "ls $D/uploads 2>/dev/null | wc -l | sed 's/^/添付ファイル: /'; ls $D"
