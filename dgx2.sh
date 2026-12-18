@@ -24,7 +24,7 @@ s_rpkgs() {
 options(HTTPUserAgent = sprintf("R/%s R (%s)", getRversion(),
         paste(getRversion(), R.version["platform"], R.version["arch"], R.version["os"])), Ncpus = 16)
 need <- c("IRkernel", "languageserver")          # 要るもの
-want <- c("httpgd", "epitools", "epiR")          # あれば便利なもの
+want <- c("httpgd", "epiR")                      # あれば便利なもの（epitools は CRAN の配布が止まっていて入らない）
 for (r in list(c(P3M = "https://p3m.dev/cran/__linux__/noble/latest"), c(CRAN = "https://cloud.r-project.org"))) {
   todo <- setdiff(c(need, want), rownames(installed.packages()))
   if (length(todo)) install.packages(todo, repos = r)
@@ -38,9 +38,10 @@ EOF
 
 # 2. JupyterLab に R をつなぎ、起動のアイコンを作る（ブラウザで http://localhost:8888 が開く）
 s_jupyter() {
-  PATH="$VENV/bin:$PATH" Rscript -e 'IRkernel::installspec(name = "ir", displayname = "R")' &&
-  "$VENV/bin/jupyter" kernelspec list &&
-  mkdir -p "$HOME/.local/share/applications" &&
+  $APT install -y libzmq5 || return 1                     # R と Jupyter をつなぐ部品（pbdZMQ）が使う
+  PATH="$VENV/bin:$PATH" Rscript -e 'IRkernel::installspec(name = "ir", displayname = "R")' || return 1
+  "$VENV/bin/jupyter" kernelspec list | grep -q '^ *ir ' || { echo "R のカーネルが登録されていない"; return 1; }
+  mkdir -p "$HOME/.local/share/applications"
   cat > "$HOME/.local/share/applications/jupyterlab.desktop" <<EOF
 [Desktop Entry]
 Type=Application
@@ -52,16 +53,17 @@ Terminal=true
 Categories=Development;
 EOF
   if [ -d "$DESK" ]; then
-    cp "$HOME/.local/share/applications/jupyterlab.desktop" "$DESK/" && chmod +x "$DESK/jupyterlab.desktop" &&
+    cp "$HOME/.local/share/applications/jupyterlab.desktop" "$DESK/" && chmod +x "$DESK/jupyterlab.desktop"
     gio set "$DESK/jupyterlab.desktop" metadata::trusted true 2>/dev/null
   fi
-  return 0
+  "$VENV/bin/jupyter" kernelspec list
 }
 
 # 3. VS Code（公式の ARM64 版）と、R・Python・Jupyter の拡張
 s_vscode() {
+  command -v code >/dev/null || {
   wget -qO /tmp/code.deb "https://code.visualstudio.com/sha/download?build=stable&os=linux-deb-arm64" &&
-  $APT install -y /tmp/code.deb &&
+  $APT install -y /tmp/code.deb; } &&
   code --install-extension REditorSupport.r --install-extension ms-python.python --install-extension ms-toolsai.jupyter &&
   code --version | head -1
 }
@@ -69,6 +71,7 @@ s_vscode() {
 # 4. Positron（Posit の新しいエディタ。RStudio に近い。公式の ARM64 版）
 s_positron() {
   local url
+  if dpkg -l | grep -qi '^ii *positron'; then dpkg -l | grep -i positron | awk '{print $2, $3}'; return 0; fi
   url=$(wget -qO- -U "Mozilla/5.0" https://positron.posit.co/download.html |
         grep -oE 'https://cdn\.posit\.co/positron/releases/deb/arm64/Positron-[0-9.-]+-arm64\.deb' | head -1)
   [ -z "$url" ] && url="https://cdn.posit.co/positron/releases/deb/arm64/Positron-2026.12.0-353-arm64.deb"
